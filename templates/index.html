@@ -1,0 +1,464 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mali Web Observatory - Veille Citoyenne</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --bg-primary: #0f172a;
+            --bg-secondary: #1e293b;
+            --bg-card: #1e293b;
+            --text-primary: #f1f5f9;
+            --text-secondary: #94a3b8;
+            --accent-green: #10b981;
+            --accent-orange: #f59e0b;
+            --accent-red: #ef4444;
+            --accent-blue: #3b82f6;
+            --border-color: #334155;
+        }
+        body { background-color: var(--bg-primary); color: var(--text-primary); }
+        .card { background: var(--bg-card); border: 1px solid var(--border-color); }
+        .btn-tab { transition: all 0.2s; }
+        .btn-tab.active { background: var(--accent-blue); color: white; }
+        .btn-tab:hover:not(.active) { background: var(--bg-secondary); }
+        .stat-card { background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%); border: 1px solid var(--border-color); }
+    </style>
+</head>
+<body class="min-h-screen">
+    <!-- Header -->
+    <header class="border-b border-slate-700 bg-slate-900/50 backdrop-blur-sm sticky top-0 z-10">
+        <div class="max-w-7xl mx-auto px-4 py-4">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                <div>
+                    <h1 class="text-2xl font-bold text-slate-100 tracking-tight">Mali Web Observatory</h1>
+                    <p class="text-slate-400 text-sm mt-1">Veille citoyenne - Surveillance des sites maliens</p>
+                </div>
+                <div class="flex items-center gap-3">
+                    <span id="live-indicator" class="flex items-center gap-2 text-xs text-emerald-400">
+                        <span class="w-2 h-2 bg-emerald-500 rounded-full animate-pulse"></span>
+                        En ligne
+                    </span>
+                    <span id="last-update" class="text-xs text-slate-500 hidden sm:block"></span>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 py-6">
+        <!-- Stats Overview -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-6" id="stats-overview">
+            <div class="stat-card rounded-xl p-4">
+                <div class="text-slate-400 text-xs uppercase tracking-wider mb-1">Total Sites</div>
+                <div id="stat-total" class="text-2xl font-bold text-slate-100">-</div>
+            </div>
+            <div class="stat-card rounded-xl p-4">
+                <div class="text-slate-400 text-xs uppercase tracking-wider mb-1">Opérationnels</div>
+                <div id="stat-ok" class="text-2xl font-bold text-emerald-400">-</div>
+            </div>
+            <div class="stat-card rounded-xl p-4">
+                <div class="text-slate-400 text-xs uppercase tracking-wider mb-1">Lents</div>
+                <div id="stat-slow" class="text-2xl font-bold text-amber-400">-</div>
+            </div>
+            <div class="stat-card rounded-xl p-4">
+                <div class="text-slate-400 text-xs uppercase tracking-wider mb-1">Hors ligne</div>
+                <div id="stat-down" class="text-2xl font-bold text-red-400">-</div>
+            </div>
+        </div>
+
+        <!-- Category Tabs -->
+        <div class="mb-6 flex flex-wrap gap-2" id="category-tabs"></div>
+
+        <!-- Site Cards Grid -->
+        <section class="mb-6">
+            <div class="flex items-center justify-between mb-4">
+                <h2 class="text-lg font-semibold text-slate-100">État des sites</h2>
+                <button onclick="refreshData()" class="px-3 py-1.5 bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm rounded-lg transition-colors flex items-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path></svg>
+                    Rafraîchir
+                </button>
+            </div>
+            <div id="sites-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+        </section>
+
+        <!-- Charts Row -->
+        <div class="grid lg:grid-cols-2 gap-6 mb-6">
+            <!-- Uptime by Category -->
+            <div class="card rounded-xl p-5">
+                <h3 class="text-lg font-semibold mb-4 text-slate-100">Taux de disponibilité par catégorie</h3>
+                <div class="h-64">
+                    <canvas id="uptimeChart"></canvas>
+                </div>
+            </div>
+            <!-- Response Time by Category -->
+            <div class="card rounded-xl p-5">
+                <h3 class="text-lg font-semibold mb-4 text-slate-100">Temps de réponse moyen (ms)</h3>
+                <div class="h-64">
+                    <canvas id="responseTimeChart"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- Rankings Table -->
+        <section class="card rounded-xl overflow-hidden">
+            <div class="p-5 border-b border-slate-700">
+                <h2 class="text-lg font-semibold text-slate-100">Classement par fiabilité</h2>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="w-full">
+                    <thead class="bg-slate-800/50">
+                        <tr>
+                            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-400 uppercase">Rang</th>
+                            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-400 uppercase">Site</th>
+                            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-400 uppercase">Catégorie</th>
+                            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-400 uppercase">Uptime</th>
+                            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-400 uppercase">Score</th>
+                            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-400 uppercase">Dernier Scan</th>
+                        </tr>
+                    </thead>
+                    <tbody id="rankings-body"></tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- Footer / Legal Notice -->
+        <footer class="mt-8 pt-6 border-t border-slate-700">
+            <div class="max-w-4xl mx-auto text-center text-slate-500 text-sm leading-relaxed">
+                <p class="mb-3">
+                    <strong>Mali Web Observatory</strong> est un outil de monitoring indépendant développé dans un cadre citoyen.
+                </p>
+                <p class="mb-3">
+                    Cet outil est strictement non-intrusif : les vérifications s'effectuent par requêtes HTTP standards (simples requêtes GET) 
+                    sans tentatives d'accès aux systèmes, sans injection de code, sans extraction de données, ni aucune action susceptible 
+                    de compromettre la sécurité ou la disponibilité des infrastructures. Les requêtes incluent un User-Agent identifiable 
+                    permettant aux administrateurs de repérer et d'autoriser ces vérifications légitimes.
+                </p>
+                <p class="mb-3">
+                    Conformément au cadre légal du Mali et aux normes internationales en vigueur, cet outil respecte les principes 
+                    de la neutralité du réseau, ne collecte aucune donnée personnelle, et s'abstient de toute activité de scraping 
+                    ou d'interaction avec les systèmes au-delà de simples requêtes de disponibilité. 
+                </p>
+                <p class="text-xs text-slate-600">
+                    Les données affichées sont issues de vérifications périodiques automatisées et sont fournies à titre indicatif 
+                    uniquement. En cas de constat d'indisponibilité persistante, il appartient aux entités concernées d'en identifier 
+                    et corriger les causes techniques ou structurelles. Les résultats ne constituent en aucun cas une évaluation 
+                    globale des services fournis.
+                </p>
+            </div>
+        </footer>
+    </main>
+
+    <!-- Data Embed -->
+    <script id="sites-data" type="application/json">
+        {{ chart_data | tojson | safe }}
+    </script>
+
+    <script>
+        // Parse embedded data
+        const rawDataEl = document.getElementById('sites-data');
+        const chartData = rawDataEl ? JSON.parse(rawDataEl.textContent) : { labels: [], uptime: [], response_times: [] };
+        
+        // Categories configuration
+        const CATEGORIES = {
+            "Tous": ["Gouvernemental", "Public", "Local", "Privé", "Télécoms", "Médias"],
+            "Gouvernement": ["Gouvernemental", "Public", "Local"],
+            "Privé/Télécoms": ["Privé", "Télécoms", "Médias"]
+        };
+
+        let allSites = [];
+        let currentCategoryFilter = 'Tous';
+
+        // Initialize
+        document.addEventListener('DOMContentLoaded', () => {
+            loadSitesFromServer();
+            setupTabs();
+            updateTimestamp();
+        });
+
+        function loadSitesFromServer() {
+            fetch('/api/scans')
+                .then(r => r.json())
+                .then(scans => {
+                    processSites(scans);
+                    renderAll();
+                    updateStats();
+                    renderRankings();
+                    renderCharts();
+                })
+                .catch(err => console.error('Failed to load scans:', err));
+        }
+
+        function processSites(scans) {
+            const urlMap = new Map();
+            const cutoff = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+            
+            scans.forEach(s => {
+                if (s.created_at < cutoff) return;
+                const url = s.url;
+                if (!urlMap.has(url) || new Date(s.created_at) > new Date(urlMap.get(url).created_at)) {
+                    urlMap.set(url, s);
+                }
+            });
+
+            allSites = Array.from(urlMap.values()).map(s => {
+                let status = 'ok';
+                if (!s.status_code || s.status_code >= 400) status = 'down';
+                else if (s.response_time > 2000) status = 'slow';
+                else if (!s.ssl_valid) status = 'ssl_error';
+                
+                return {
+                    url: s.url,
+                    name: s.name || s.url,
+                    category: s.category || 'Inconnu',
+                    uptime: 0, // Will be calculated
+                    status: status,
+                    last_response_time: s.response_time,
+                    ssl_valid: s.ssl_valid,
+                    created_at: s.created_at
+                };
+            });
+
+            // Calculate uptime
+            const urlScans = {};
+            scans.forEach(s => {
+                if (s.created_at >= cutoff) {
+                    if (!urlScans[s.url]) urlScans[s.url] = [];
+                    urlScans[s.url].push(s);
+                }
+            });
+
+            allSites.forEach(site => {
+                const scansList = urlScans[site.url] || [];
+                if (scansList.length > 0) {
+                    const okCount = scansList.filter(s => s.status_code && s.status_code < 400).length;
+                    site.uptime = Math.round((okCount / scansList.length) * 100 * 10) / 10;
+                }
+                site.totalScans = scansList.length;
+            });
+        }
+
+        function setupTabs() {
+            const container = document.getElementById('category-tabs');
+            if (!container) return;
+            
+            Object.keys(CATEGORIES).forEach(catName => {
+                const btn = document.createElement('button');
+                btn.className = 'btn-tab px-4 py-2 rounded-lg text-sm font-medium text-slate-400 border border-slate-600';
+                btn.textContent = catName;
+                if (catName === 'Tous') btn.classList.add('active');
+                btn.onclick = () => filterByCategory(catName, btn);
+                container.appendChild(btn);
+            });
+        }
+
+        function filterByCategory(catName, clickedBtn) {
+            currentCategoryFilter = catName;
+            document.querySelectorAll('#category-tabs button').forEach(b => {
+                b.classList.remove('active', 'bg-blue-500', 'text-white');
+                b.classList.add('text-slate-400', 'border-slate-600', 'bg-transparent');
+            });
+            clickedBtn.classList.remove('text-slate-400', 'border-slate-600', 'bg-transparent');
+            clickedBtn.classList.add('active', 'bg-blue-500', 'text-white');
+            renderFilteredSites();
+            renderRankings();
+            renderCharts();
+        }
+
+        function getFilteredSites() {
+            if (currentCategoryFilter === 'Tous') return allSites;
+            const cats = CATEGORIES[currentCategoryFilter] || [];
+            return allSites.filter(s => cats.includes(s.category));
+        }
+
+        function renderFilteredSites() {
+            const grid = document.getElementById('sites-grid');
+            if (!grid) return;
+            
+            const sites = getFilteredSites();
+            
+            if (sites.length === 0) {
+                grid.innerHTML = '<div class="col-span-full text-center py-12 text-slate-500">Aucun site trouvé dans cette catégorie</div>';
+                return;
+            }
+
+            grid.innerHTML = sites.map(site => {
+                const statusConfig = {
+                    ok: { bg: 'bg-emerald-500/20', text: 'text-emerald-400', icon: '🟢', label: 'Opérationnel' },
+                    slow: { bg: 'bg-amber-500/20', text: 'text-amber-400', icon: '🟠', label: responseTime > 2000 ? 'Lent' : 'Lent' },
+                    down: { bg: 'bg-red-500/20', text: 'text-red-400', icon: '🔴', label: 'Hors ligne' },
+                    ssl_error: { bg: 'bg-yellow-500/20', text: 'text-yellow-400', icon: '🟡', label: 'SSL' }
+                }[site.status] || statusConfig.ok;
+
+                const timeDisplay = site.last_response_time ? site.last_response_time.toFixed(0) + ' ms' : 'N/A';
+                
+                return `
+                    <div class="card rounded-xl p-5 hover:border-slate-500 transition-colors">
+                        <div class="flex items-start justify-between mb-3">
+                            <div class="flex-1 min-w-0">
+                                <h3 class="font-semibold text-slate-200 truncate text-sm">${site.name}</h3>
+                                <p class="text-xs text-slate-500 truncate mt-0.5">${site.url}</p>
+                            </div>
+                            <span class="text-xs font-medium px-2 py-0.5 rounded ${getStatusBadgeClass(site.category)}">${site.category}</span>
+                        </div>
+                        <div class="flex items-end justify-between mt-3 pt-3 border-t border-slate-700">
+                            <div>
+                                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium ${statusConfig.bg} ${statusConfig.text}">
+                                    ${statusConfig.icon} ${statusConfig.label}
+                                </span>
+                            </div>
+                            <div class="text-right">
+                                <div class="text-lg font-bold text-slate-100">${site.uptime}%</div>
+                                <div class="text-xs text-slate-500">Uptime</div>
+                            </div>
+                        </div>
+                        <div class="mt-3 flex justify-between text-xs text-slate-500">
+                            <span>Tps: ${timeDisplay}</span>
+                            <span>Scans: ${site.totalScans || 0}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function getStatusBadgeClass(category) {
+            const map = {
+                'Gouvernemental': 'bg-blue-500/20 text-blue-400',
+                'Public': 'bg-cyan-500/20 text-cyan-400',
+                'Local': 'bg-indigo-500/20 text-indigo-400',
+                'Privé': 'bg-purple-500/20 text-purple-400',
+                'Télécoms': 'bg-pink-500/20 text-pink-400',
+                'Médias': 'bg-orange-500/20 text-orange-400'
+            };
+            return map[category] || 'bg-slate-500/20 text-slate-400';
+        }
+
+        function renderCharts() {
+            const cats = ['Gouvernemental', 'Public', 'Local', 'Privé', 'Télécoms', 'Médias'];
+            const filtered = getFilteredSites();
+            
+            const uptimeData = cats.map(cat => {
+                const catSites = filtered.filter(s => s.category === cat);
+                if (catSites.length === 0) return 0;
+                return Math.round(catSites.reduce((sum, s) => sum + s.uptime, 0) / catSites.length);
+            });
+
+            const rtData = cats.map(cat => {
+                const catSites = filtered.filter(s => s.category === cat && s.last_response_time);
+                if (catSites.length === 0) return 0;
+                return Math.round(catSites.reduce((sum, s) => sum + s.last_response_time, 0) / catSites.length);
+            });
+
+            renderBarChart('uptimeChart', cats, uptimeData, '% Uptime', 'rgba(59, 130, 246, 0.8)');
+            renderBarChart('responseTimeChart', cats, rtData, 'ms', 'rgba(16, 185, 129, 0.8)');
+        }
+
+        function renderBarChart(canvasId, labels, data, label, color) {
+            const ctx = document.getElementById(canvasId);
+            if (!ctx) return;
+            const existing = Chart.getChart(canvasId);
+            if (existing) existing.destroy();
+
+            new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [{
+                        label: label,
+                        data: data,
+                        backgroundColor: color,
+                        borderColor: color.replace('0.8', '1'),
+                        borderWidth: 1,
+                        borderRadius: 4
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            grid: { color: 'rgba(148, 163, 184, 0.1)' },
+                            ticks: { color: '#94a3b8' }
+                        },
+                        x: {
+                            grid: { display: false },
+                            ticks: { color: '#94a3b8' }
+                        }
+                    }
+                }
+            });
+        }
+
+        function updateStats() {
+            const filtered = getFilteredSites();
+            const total = filtered.length;
+            const ok = filtered.filter(s => s.status === 'ok').length;
+            const slow = filtered.filter(s => s.status === 'slow').length;
+            const down = filtered.filter(s => s.status === 'down').length;
+
+            document.getElementById('stat-total').textContent = total;
+            document.getElementById('stat-ok').textContent = ok;
+            document.getElementById('stat-slow').textContent = slow;
+            document.getElementById('stat-down').textContent = down;
+        }
+
+        function renderRankings() {
+            const tbody = document.getElementById('rankings-body');
+            if (!tbody) return;
+
+            const sites = [...getFilteredSites()].sort((a, b) => b.uptime - a.uptime);
+            
+            tbody.innerHTML = sites.map((site, idx) => {
+                const rank = idx < sites.length * 0.33 ? 'A' : idx < sites.length * 0.66 ? 'B' : 'C';
+                const rankClass = rank === 'A' ? 'bg-emerald-500/20 text-emerald-400' :
+                                  rank === 'B' ? 'bg-amber-500/20 text-amber-400' :
+                                  'bg-red-500/20 text-red-400';
+                const statusConfig = {
+                    ok: { bg: 'bg-emerald-500/20 text-emerald-400', icon: '🟢' },
+                    slow: { bg: 'bg-amber-500/20 text-amber-400', icon: '🟠' },
+                    down: { bg: 'bg-red-500/20 text-red-400', icon: '🔴' },
+                    ssl_error: { bg: 'bg-yellow-500/20 text-yellow-400', icon: '🟡' }
+                }[site.status] || { bg: 'bg-slate-500/20 text-slate-400', icon: '⚪' };
+
+                return `
+                    <tr class="border-b border-slate-700 hover:bg-slate-800/50">
+                        <td class="px-4 py-3 text-slate-400 text-sm">#${idx + 1}</td>
+                        <td class="px-4 py-3">
+                            <div class="font-medium text-slate-200 text-sm">${site.name}</div>
+                            <div class="text-xs text-slate-500">${site.url}</div>
+                        </td>
+                        <td class="px-4 py-3">
+                            <span class="px-2 py-0.5 rounded text-xs font-medium ${getStatusBadgeClass(site.category)}">${site.category}</span>
+                        </td>
+                        <td class="px-4 py-3 text-slate-200 font-mono">${site.uptime}%</td>
+                        <td class="px-4 py-3"><span class="px-2 py-0.5 rounded text-sm font-bold ${rankClass}">${rank}</span></td>
+                        <td class="px-4 py-3">
+                            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs ${statusConfig.bg} ${statusConfig.text}">
+                                ${statusConfig.icon} ${site.status === 'ok' ? 'OK' : site.status === 'slow' ? 'Lent' : site.status === 'down' ? 'Down' : 'SSL'}
+                            </span><br>
+                            <span class="text-xs text-slate-500 mt-1">${site.last_response_time ? site.last_response_time.toFixed(0) + 'ms' : 'N/A'}</span>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+        }
+
+        function updateTimestamp() {
+            const el = document.getElementById('last-update');
+            if (el) el.textContent = 'Dernière maj: ' + new Date().toLocaleTimeString();
+        }
+
+        function refreshData() {
+            loadSitesFromServer();
+        }
+
+        // Auto-refresh every 30 seconds
+        setInterval(loadSitesFromServer, 30000);
+        setInterval(updateTimestamp, 1000);
+    </script>
+</body>
+</html>

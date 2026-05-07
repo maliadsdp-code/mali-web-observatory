@@ -1,0 +1,56 @@
+.name: Mali Web Observatory - Scan périodique
+
+on:
+  schedule:
+    # Lance le scan toutes les 30 minutes
+    - cron: '*/30 * * * *'
+  workflow_dispatch:  # Permet le lancement manuel
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout du repository
+        uses: actions/checkout@v4
+        
+      - name: Configuration Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: 'pip'
+      
+      - name: Installation des dépendances
+        run: |
+          python -m pip install --upgrade pip
+          pip install supabase>=2.45.0 requests>=2.31.0 flask>=3.0.0 urllib3>=2.0.0
+      
+      - name: Vérification des secrets Supabase
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ]; then
+            echo "❌ SUPABASE_URL non configuré dans les secrets GitHub"
+            exit 1
+          fi
+          if [ -z "$SUPABASE_KEY" ]; then
+            echo "❌ SUPABASE_KEY non configuré dans les secrets GitHub"
+            exit 1
+          fi
+          echo "✓ Secrets Supabase configurés"
+      
+      - name: Lancement du scanner
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+        run: |
+          echo "🚀 Démarrage du scan Mali Web Observatory"
+          echo "Heure de début : $(date)"
+          python scanner.py
+      
+      - name: Résumé de l'exécution
+        if: always()
+        run: |
+          echo "✅ Scan terminé à $(date)"
+          echo "Prochain scan : $(date -d '+30 minutes')"
